@@ -3,6 +3,12 @@ import Subjects from 'kolibri-constants/labels/Subjects';
 import CompletionCriteria from 'kolibri-constants/CompletionCriteria';
 import ContentLevels from 'kolibri-constants/labels/Levels';
 import ResourcesNeededTypes from 'kolibri-constants/labels/Needs';
+// File constants — canonical definitions live in utils/files/utils/constants.js
+// (worker-safe module with no DOM/webpack-alias dependencies)
+import {
+  fileErrors as _fileErrors,
+  MAX_FILE_SIZE as _MAX_FILE_SIZE,
+} from './utils/files/utils/constants.js';
 import { ContentKindsNames } from 'shared/leUtils/ContentKinds';
 import featureFlagsSchema from 'static/feature_flags.json';
 
@@ -75,17 +81,9 @@ export const SharingPermissions = {
   VIEW_ONLY: 'view',
 };
 
-// File constants
-export const fileErrors = {
-  NO_STORAGE: 'NO_STORAGE',
-  WRONG_TYPE: 'WRONG_TYPE',
-  TOO_LARGE: 'TOO_LARGE',
-  UPLOAD_FAILED: 'UPLOAD_FAILED',
-  URL_EXPIRED: 'URL_EXPIRED',
-  CHECKSUM_HASH_FAILED: 'CHECKSUM_HASH_FAILED',
-};
-
-export const MAX_FILE_SIZE = 209715200;
+// File constants — re-exported from the worker-safe module
+export const fileErrors = _fileErrors;
+export const MAX_FILE_SIZE = _MAX_FILE_SIZE;
 
 export const ASPECT_RATIO = 16 / 9;
 
