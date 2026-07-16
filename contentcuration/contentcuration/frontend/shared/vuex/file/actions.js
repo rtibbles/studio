@@ -1,9 +1,9 @@
-import { cleanFile } from './clean';
-import { getHash, extractMetadata, storageUrl } from './utils';
+import { storageUrl } from './utils';
 import { File } from 'shared/data/resources';
 import client from 'shared/client';
 import { fileErrors, NOVALUE } from 'shared/constants';
 import FormatPresetsMap from 'shared/leUtils/FormatPresets';
+import { hexToBase64 } from 'shared/utils/files/utils/encoding';
 
 export function loadFiles(context, params = {}) {
   return File.where(params).then(files => {
@@ -110,18 +110,7 @@ export function deleteFile(context, file) {
   });
 }
 
-export function hexToBase64(str) {
-  return btoa(
-    String.fromCharCode.apply(
-      null,
-      str
-        .replace(/\r|\n/g, '')
-        .replace(/([\da-fA-F]{2}) ?/g, '0x$1 ')
-        .replace(/ +$/, '')
-        .split(' '),
-    ),
-  );
-}
+export { hexToBase64 };
 
 export function uploadFileToStorage(
   context,
@@ -168,99 +157,122 @@ export function uploadFileToStorage(
 /**
  * @return {Promise<{uploadPromise: Promise, fileObject: Object}>}
  */
-export async function uploadFile(context, { file, preset = null } = {}) {
-  const file_format = file.name.split('.').pop().toLowerCase();
-  file = await cleanFile(file, preset);
-  const hashPromise = getHash(file).catch(() => Promise.reject(fileErrors.CHECKSUM_HASH_FAILED));
-  let checksum,
-    metadata = {};
+export async function uploadFile(context, fileMetadata) {
+  if (!fileMetadata || typeof fileMetadata.toDict !== 'function') {
+    throw new Error('uploadFile: argument must be a FileMetadata instance with a toDict() method');
+  }
 
-  return Promise.all([hashPromise, extractMetadata(file, preset)])
-    .then(([fileChecksum, fileMetadata]) => {
-      checksum = fileChecksum;
-      metadata = fileMetadata;
+  try {
+    const processedFile = fileMetadata.file;
+    const metadata = fileMetadata.toDict();
 
-      // 2. Get the upload url
-      return File.uploadUrl({
-        checksum,
-        size: file.size,
-        type: file.type,
-        name: file.name,
-        file_format,
-        ...metadata,
-      }).catch(error => {
-        let errorType = fileErrors.UPLOAD_FAILED;
-        if (error.response && error.response.status === 412) {
-          errorType = fileErrors.NO_STORAGE;
-        }
-        return Promise.reject(errorType);
-      }); // End get upload url
-    })
-    .then(data => {
-      data.file.metadata = metadata;
+    // Pipeline already uploaded — use server file data directly
+    if (fileMetadata.serverFileData) {
+      const serverFile = fileMetadata.serverFileData;
+      serverFile.metadata = metadata;
       const fileObject = {
-        ...data.file,
-        loaded: 0,
-        total: file.size,
+        ...serverFile,
+        loaded: processedFile?.size || 0,
+        total: processedFile?.size || 0,
       };
       context.commit('ADD_FILE', fileObject);
 
       // Asynchronously generate file preview
-      setTimeout(() => {
-        const reader = new FileReader();
-        reader.readAsDataURL(file);
-        reader.onloadend = () => {
-          if (reader.result) {
-            context.commit('ADD_FILE', {
-              id: data.file.id,
-              previewSrc: reader.result,
-            });
-          }
-        };
-      }, 0);
-
-      // 3. Upload file
-      const uploadPromise = context
-        .dispatch('uploadFileToStorage', {
-          id: fileObject.id,
-          checksum,
-          file,
-          file_format,
-          url: data['uploadURL'],
-          contentType: data['mimetype'],
-          mightSkip: data['might_skip'],
-        })
-        .then(() => fileObject)
-        .catch(() => {
-          // Update vuex with failure
-          context.commit('ADD_FILE', {
-            id: fileObject.id,
-            loaded: 0,
-            error: fileErrors.UPLOAD_FAILED,
-          });
-          return Promise.reject(fileErrors.UPLOAD_FAILED);
-        });
-      // End upload file
-      return { fileObject, uploadPromise };
-    })
-    .catch(error => {
-      // If error isn't one of defined error constants, raise it
-      if (!Object.values(fileErrors).includes(error)) {
-        throw error;
+      if (processedFile) {
+        setTimeout(() => {
+          const reader = new FileReader();
+          reader.readAsDataURL(processedFile);
+          reader.onloadend = () => {
+            if (reader.result) {
+              context.commit('ADD_FILE', {
+                id: serverFile.id,
+                previewSrc: reader.result,
+              });
+            }
+          };
+        }, 0);
       }
-      const fileObject = {
-        checksum,
-        loaded: 0,
-        total: file.size,
-        file_size: file.size,
-        original_filename: file.name,
-        file_format,
-        preset: metadata.preset,
-        error,
-      };
-      context.commit('ADD_FILE', fileObject);
-      return { fileObject, uploadPromise: Promise.reject(error) };
+
+      return { fileObject, uploadPromise: Promise.resolve(fileObject) };
+    }
+
+    // Fallback: upload not done by pipeline
+    const uploadData = await File.uploadUrl({
+      size: processedFile.size,
+      type: processedFile.type,
+      name: fileMetadata.originalFilename,
+      ...metadata,
+    }).catch(error => {
+      let errorType = fileErrors.UPLOAD_FAILED;
+      if (error.response && error.response.status === 412) {
+        errorType = fileErrors.NO_STORAGE;
+      }
+      throw errorType;
     });
+
+    uploadData.file.metadata = metadata;
+    const fileObject = {
+      ...uploadData.file,
+      loaded: 0,
+      total: processedFile.size,
+    };
+    context.commit('ADD_FILE', fileObject);
+
+    // Asynchronously generate file preview
+    setTimeout(() => {
+      const reader = new FileReader();
+      reader.readAsDataURL(processedFile);
+      reader.onloadend = () => {
+        if (reader.result) {
+          context.commit('ADD_FILE', {
+            id: uploadData.file.id,
+            previewSrc: reader.result,
+          });
+        }
+      };
+    }, 0);
+
+    const uploadPromise = context
+      .dispatch('uploadFileToStorage', {
+        id: fileObject.id,
+        checksum: metadata.checksum,
+        file: processedFile,
+        file_format: metadata.file_format,
+        url: uploadData.uploadURL,
+        contentType: uploadData.mimetype,
+        mightSkip: uploadData.might_skip,
+      })
+      .then(() => fileObject)
+      .catch(() => {
+        context.commit('ADD_FILE', {
+          id: fileObject.id,
+          loaded: 0,
+          error: fileErrors.UPLOAD_FAILED,
+        });
+        throw fileErrors.UPLOAD_FAILED;
+      });
+
+    return { fileObject, uploadPromise };
+  } catch (error) {
+    const errorType = Object.values(fileErrors).includes(error) ? error : fileErrors.UPLOAD_FAILED;
+    const dict = fileMetadata.toDict ? fileMetadata.toDict() : {};
+
+    const fileObject = {
+      checksum: null,
+      loaded: 0,
+      total: fileMetadata.file?.size || 0,
+      file_size: fileMetadata.file?.size || 0,
+      original_filename: fileMetadata.file?.name || fileMetadata.originalFilename || null,
+      file_format: dict.file_format || null,
+      preset: fileMetadata.preset || null,
+      error: errorType,
+    };
+    context.commit('ADD_FILE', fileObject);
+    // Use a deferred rejection so callers have a chance to attach .catch()
+    // before Node's unhandled rejection detection fires.
+    const uploadPromise = new Promise((_, reject) => setTimeout(() => reject(errorType), 0));
+    return { fileObject, uploadPromise };
+  }
 }
 
 export function getAudioData(context, url) {

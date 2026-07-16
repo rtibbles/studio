@@ -1,5 +1,5 @@
 import JSZip from 'jszip';
-import { getH5PMetadata } from '../utils';
+import { getH5PMetadata } from 'shared/utils/files/utils/h5p';
 import storeFactory from 'shared/vuex/baseStore';
 import { File, injectVuexStore } from 'shared/data/resources';
 import client from 'shared/client';
@@ -172,6 +172,17 @@ describe('file store', () => {
           await expect(getH5PMetadata(h5pBlob)).resolves.toEqual({
             title: 'Test file',
           });
+        });
+      });
+      it('CC0 1.0 license resolves to Public Domain license id', async () => {
+        const { LicensesList } = require('shared/leUtils/Licenses');
+        const pd = LicensesList.find(l => l.license_name === 'Public Domain');
+        const manifestFile = get_metadata_file({ title: 'Test file', license: 'CC0 1.0' });
+        const zip = new JSZip();
+        zip.file('h5p.json', manifestFile);
+        await zip.generateAsync({ type: 'blob' }).then(async function (h5pBlob) {
+          const result = await getH5PMetadata(h5pBlob);
+          expect(result.license).toBe(pd.id);
         });
       });
       it.each([

@@ -4,6 +4,7 @@
     :key="file.id"
     :presetID="presetID"
     :readonly="readonly"
+    :pipelineContext="{ language: file.language && file.language.id }"
     :uploadCompleteHandler="uploadCompleteHandler"
     :uploadingHandler="uploadingHandler"
   >

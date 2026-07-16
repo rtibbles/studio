@@ -1,11 +1,8 @@
 import { getTipTapEditorStrings } from '../TipTapEditorStrings';
-import { cleanFile } from 'shared/vuex/file/clean';
-import { getHash, extractMetadata, storageUrl } from 'shared/vuex/file/utils';
-import { hexToBase64 } from 'shared/vuex/file/actions';
-import { File } from 'shared/data/resources';
-import client from 'shared/client';
+import { storageUrl } from 'shared/vuex/file/utils';
 import { fileErrors } from 'shared/constants';
 import { FormatPresetsNames } from 'shared/leUtils/FormatPresets';
+import { FilePipeline } from 'shared/utils/files/pipeline/index.js';
 
 const MAX_FILE_SIZE_MB = 10;
 // see: shared/leUtils/FormatPresets.js
@@ -55,24 +52,30 @@ function validateFile(file, availableSpace = null) {
   return { isValid: true };
 }
 
-/**
- * Uploads file to storage (adapted from actions.js).
- * @param {Object} params - Upload parameters.
- * @returns {Promise}
- */
-function uploadFileToStorage({ file_format, mightSkip, checksum, file, url, contentType }) {
-  return (mightSkip ? client.head(storageUrl(checksum, file_format)) : Promise.reject())
-    .then(() => {
-      // File already exists, complete immediately
-    })
-    .catch(() => {
-      return client.put(url, file, {
-        headers: {
-          'Content-Type': contentType,
-          'Content-MD5': hexToBase64(checksum),
-        },
-      });
-    });
+/** Singleton — lazily created on first use for worker pool reuse. */
+let pipeline = null;
+let idleTimer = null;
+const IDLE_TIMEOUT_MS = 60000;
+
+function resetIdleTimer() {
+  if (idleTimer) {
+    clearTimeout(idleTimer);
+  }
+  idleTimer = setTimeout(() => {
+    if (pipeline) {
+      pipeline.terminate();
+      pipeline = null;
+    }
+    idleTimer = null;
+  }, IDLE_TIMEOUT_MS);
+}
+
+function getPipeline() {
+  if (!pipeline) {
+    pipeline = new FilePipeline();
+  }
+  resetIdleTimer();
+  return pipeline;
 }
 
 /**
@@ -97,68 +100,52 @@ async function processFile(file, context = null) {
   }
 
   try {
-    const file_format = file.name.split('.').pop().toLowerCase();
-    const cleanedFile = await cleanFile(file, FormatPresetsNames.EXERCISE_IMAGE);
+    // Process file through the pipeline (includes upload)
+    const pipelineContext = { preset: FormatPresetsNames.EXERCISE_IMAGE };
+    const fileMetadataList = await getPipeline().execute(file, pipelineContext);
 
-    // Get file hash and metadata
-    const [checksum, metadata] = await Promise.all([
-      getHash(cleanedFile).catch(() => Promise.reject(fileErrors.CHECKSUM_HASH_FAILED)),
-      extractMetadata(cleanedFile, FormatPresetsNames.EXERCISE_IMAGE),
-    ]);
-
-    // Get upload URL from server
-    const uploadData = await File.uploadUrl({
-      checksum,
-      size: cleanedFile.size,
-      type: cleanedFile.type,
-      name: cleanedFile.name,
-      file_format,
-      ...metadata,
-    }).catch(error => {
-      let errorType = fileErrors.UPLOAD_FAILED;
-      if (error.response && error.response.status === 412) {
-        errorType = fileErrors.NO_STORAGE;
-      }
-      throw errorType;
-    });
+    // Pipeline returns a list, take the first (primary) result
+    const primaryFileMetadata = fileMetadataList[0];
+    const processedFile = primaryFileMetadata.file;
+    const checksum = primaryFileMetadata.checksum;
+    const metadata = primaryFileMetadata.toDict();
 
     const fileObject = {
-      ...uploadData.file,
+      ...primaryFileMetadata.serverFileData,
       metadata,
     };
 
-    // Upload file to storage
-    await uploadFileToStorage({
-      id: fileObject.id,
-      checksum,
-      file: cleanedFile,
-      file_format,
-      url: uploadData.uploadURL,
-      contentType: uploadData.mimetype,
-      mightSkip: uploadData.might_skip,
-    });
-
-    // Return data in expected format for ImageUploadModal
     return {
-      src: storageUrl(checksum, file_format),
+      src: storageUrl(checksum, metadata.file_format),
       width: metadata.width || null,
       height: metadata.height || null,
-      file: file,
+      file: processedFile,
       id: fileObject.id,
       checksum,
-      fileObject, // Include full file object for additional data
+      fileObject,
     };
   } catch (error) {
     // Handle specific error types
-    if (error === fileErrors.NO_STORAGE) {
+    if (error.message === fileErrors.NO_STORAGE) {
       throw new Error('Not enough storage space available');
-    } else if (error === fileErrors.CHECKSUM_HASH_FAILED) {
+    } else if (error.message === fileErrors.CHECKSUM_HASH_FAILED) {
       throw new Error('Failed to process file checksum');
-    } else if (Object.values(fileErrors).includes(error)) {
-      throw new Error(failedToProcessImage$() + ': ' + error);
+    } else if (Object.values(fileErrors).includes(error.message)) {
+      throw new Error(failedToProcessImage$() + ': ' + error.message);
     } else {
       throw new Error(failedToProcessImage$() + ': ' + error.message);
     }
+  }
+}
+
+export function destroyPipeline() {
+  if (idleTimer) {
+    clearTimeout(idleTimer);
+    idleTimer = null;
+  }
+  if (pipeline) {
+    pipeline.terminate();
+    pipeline = null;
   }
 }
 

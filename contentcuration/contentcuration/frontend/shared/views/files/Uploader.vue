@@ -46,13 +46,26 @@
       </p>
     </KModal>
     <KModal
+      v-if="showUploadFailedAlert"
+      :title="$tr('uploadFailedHeader')"
+      :submitText="$tr('closeButtonLabel')"
+      @submit="showUploadFailedAlert = false"
+    >
+      <p>
+        {{
+          $tr('uploadFailedText', {
+            count: uploadFailedFiles.length,
+          })
+        }}
+      </p>
+    </KModal>
+    <KModal
       v-if="showStorageExceededAlert"
       :title="$tr('noStorageHeader')"
       :submitText="$tr('closeButtonLabel')"
       @submit="showStorageExceededAlert = false"
     >
       <div class="storage-alert">
-        <p>{{ $tr('uploadSize', { size: formatFileSize(totalUploadSize) }) }}</p>
         <p>
           {{ $tr('remainingStorage', { size: formatFileSize(availableSpace) }) }}
         </p>
@@ -72,17 +85,53 @@
 <script>
 
   import { mapActions, mapGetters } from 'vuex';
-  import last from 'lodash/last';
-  import partition from 'lodash/partition';
   import uniq from 'lodash/uniq';
   import flatMap from 'lodash/flatMap';
   import isFunction from 'lodash/isFunction';
-  import { validateFile } from '../../vuex/file/validation';
+
   import FileStorage from './FileStorage';
   import FileDropzone from './FileDropzone';
-  import { MAX_FILE_SIZE } from 'shared/constants';
+  import { MAX_FILE_SIZE, fileErrors } from 'shared/constants';
   import { fileSizeMixin } from 'shared/mixins';
+
   import { FormatPresetsList } from 'shared/leUtils/FormatPresets';
+  import { FilePipeline } from 'shared/utils/files/pipeline/index.js';
+
+  /** Singleton — lazily created on first use for worker pool reuse. */
+  let pipeline = null;
+  let pipelineRefCount = 0;
+
+  function acquirePipeline() {
+    if (!pipeline) {
+      // Processing only — the upload itself goes through the vuex file
+      // actions so upload progress is tracked in the store.
+      pipeline = new FilePipeline(null, { upload: false });
+    }
+    pipelineRefCount++;
+    return pipeline;
+  }
+
+  function releasePipeline() {
+    pipelineRefCount--;
+    if (pipelineRefCount <= 0 && pipeline) {
+      pipeline.terminate();
+      pipeline = null;
+      pipelineRefCount = 0;
+    }
+  }
+
+  /** Force-terminate the pipeline singleton regardless of refCount. */
+  export function destroyPipeline() {
+    if (pipeline) {
+      pipeline.terminate();
+      pipeline = null;
+    }
+    pipelineRefCount = 0;
+  }
+
+  function getPipeline() {
+    return pipeline;
+  }
 
   export default {
     name: 'Uploader',
@@ -123,15 +172,23 @@
         required: false,
         default: () => {},
       },
+      // Extra context passed to the file pipeline (e.g. language for
+      // subtitle conversion). Null/undefined values are dropped.
+      pipelineContext: {
+        type: Object,
+        required: false,
+        default: () => ({}),
+      },
     },
     data() {
       return {
         unsupportedFiles: [],
         tooLargeFiles: [],
-        totalUploadSize: 0,
+        uploadFailedFiles: [],
         showUnsupportedFilesAlert: false,
         showTooLargeFilesAlert: false,
         showStorageExceededAlert: false,
+        showUploadFailedAlert: false,
       };
     },
     computed: {
@@ -166,7 +223,11 @@
       },
     },
     created() {
+      acquirePipeline();
       this.fetchUserStorage();
+    },
+    beforeDestroy() {
+      releasePipeline();
     },
     methods: {
       ...mapActions(['fetchUserStorage']),
@@ -176,88 +237,117 @@
           this.$refs.fileUpload.click();
         }
       },
-      async validateFiles(files) {
-        const validatedFiles = [];
-        for (const file of files) {
-          const validation = await validateFile(file);
-          validatedFiles.push([validation, file]);
-        }
-        // Get unsupported file types
-        let partitionedFiles = partition(
-          validatedFiles,
-          ([validation, f]) =>
-            f &&
-            this.acceptedExtensions.includes(last(f.name.split('.')).toLowerCase()) &&
-            validation === 0,
+      pipelineContextForFile() {
+        const context = { preset: this.presetID, ...this.pipelineContext };
+        return Object.fromEntries(
+          Object.entries(context).filter(([, value]) => value !== null && value !== undefined),
         );
-        files = partitionedFiles[0].map(([, f]) => f);
-        this.unsupportedFiles = partitionedFiles[1].map(([, f]) => f);
+      },
+      async processFiles(files) {
+        const context = this.pipelineContextForFile();
+        const promises = Array.from(files).map(async file => {
+          // Check extension before sending through pipeline
+          const ext = (file.name || '').split('.').pop().toLowerCase();
+          if (!this.acceptedExtensions.includes(ext)) {
+            return { file, error: new Error(fileErrors.UNSUPPORTED_FORMAT) };
+          }
 
-        // Get files that exceed the max file size
-        partitionedFiles = partition(files, f => f.size < MAX_FILE_SIZE);
-        files = partitionedFiles[0];
-        this.tooLargeFiles = partitionedFiles[1];
-
-        // Get the total file size
-        this.totalUploadSize = files.reduce((sum, f) => {
-          return sum + f.size;
-        }, 0);
-        return files;
+          try {
+            const fileMetadataList = await getPipeline().execute(file, context);
+            const result = fileMetadataList[0];
+            // Post-processing size check (the pipeline no longer uploads,
+            // so the upload stage's size guard does not run here)
+            if (result.file && result.file.size >= MAX_FILE_SIZE) {
+              return { file, error: new Error(fileErrors.TOO_LARGE) };
+            }
+            return result;
+          } catch (error) {
+            return { file, error };
+          }
+        });
+        return Promise.all(promises);
       },
       async handleFiles(files) {
         this.$emit('upload');
 
         if (!this.readonly) {
-          try {
-            files = this.allowMultiple ? files : [files[0]];
-            files = await this.validateFiles(files);
+          files = this.allowMultiple ? files : [files[0]];
 
-            // Show errors if relevant
-            if (this.totalUploadSize > this.availableSpace) {
-              this.showStorageExceededAlert = true;
-              return;
-            } else if (this.unsupportedFiles.length) {
-              this.showUnsupportedFilesAlert = true;
-            } else if (this.tooLargeFiles.length) {
-              this.showTooLargeFilesAlert = true;
-            }
-            return this.handleUploads(files).then(fileUploads => {
-              const objects = fileUploads.map(f => f.fileObject).filter(f => !f.error);
-              if (fileUploads.length) {
-                for (const fileUpload of fileUploads) {
-                  fileUpload.uploadPromise
-                    .then(fileObject => {
-                      if (isFunction(this.uploadCompleteHandler)) {
-                        this.uploadCompleteHandler(this.getFileUpload(fileObject.id));
-                      }
-                    })
-                    .catch(() => {});
-                }
-                if (isFunction(this.uploadingHandler)) {
-                  this.uploadingHandler(this.allowMultiple ? objects : objects[0]);
-                }
-              }
-              return objects;
-            });
-          } finally {
+          // Pre-flight storage check
+          const totalSize = Array.from(files).reduce((sum, f) => sum + (f.size || 0), 0);
+          if (totalSize > this.availableSpace) {
+            await this.fetchUserStorage();
+            this.showStorageExceededAlert = true;
             this.resetFileInput();
+            return;
           }
+
+          // Process files through pipeline (compress + upload happens in workers)
+          const processedResults = await this.processFiles(files);
+
+          // Separate successes from failures
+          this.unsupportedFiles = [];
+          this.tooLargeFiles = [];
+          this.uploadFailedFiles = [];
+          const validResults = [];
+          let storageExceeded = false;
+
+          for (const result of processedResults) {
+            if (result.error) {
+              if (result.error.message === fileErrors.NO_STORAGE) {
+                storageExceeded = true;
+              } else if (result.error.message === fileErrors.TOO_LARGE) {
+                this.tooLargeFiles.push(result.file);
+              } else if (
+                result.error.message === fileErrors.UPLOAD_FAILED ||
+                result.error.message === fileErrors.CHECKSUM_HASH_FAILED
+              ) {
+                this.uploadFailedFiles.push(result.file);
+              } else {
+                this.unsupportedFiles.push(result.file);
+              }
+            } else {
+              validResults.push(result);
+            }
+          }
+
+          if (storageExceeded) {
+            await this.fetchUserStorage();
+            this.showStorageExceededAlert = true;
+          }
+          if (this.tooLargeFiles.length) {
+            this.showTooLargeFilesAlert = true;
+          }
+          if (this.uploadFailedFiles.length) {
+            this.showUploadFailedAlert = true;
+          }
+          if (this.unsupportedFiles.length) {
+            this.showUnsupportedFilesAlert = true;
+          }
+
+          // Create file objects in Vuex store
+          const fileUploads = await Promise.all(
+            validResults.map(result => this.uploadFile(result).catch(() => null)),
+          ).then(uploads => uploads.filter(Boolean));
+
+          const objects = fileUploads.map(f => f.fileObject).filter(f => !f.error);
+          if (fileUploads.length) {
+            for (const fileUpload of fileUploads) {
+              fileUpload.uploadPromise
+                .then(fileObject => {
+                  if (isFunction(this.uploadCompleteHandler)) {
+                    this.uploadCompleteHandler(this.getFileUpload(fileObject.id));
+                  }
+                })
+                .catch(() => {});
+            }
+            if (isFunction(this.uploadingHandler)) {
+              this.uploadingHandler(this.allowMultiple ? objects : objects[0]);
+            }
+          }
+          this.resetFileInput();
+          return objects;
         }
-      },
-      handleUploads(files) {
-        // Catch any errors from file uploads and just
-        // return null for the fileUploadObject if so
-        return Promise.all(
-          // Make sure preset is getting set on files in case
-          // need to distinguish between presets with same extension
-          // (e.g. high res vs. low res videos)
-          [...files].map(file =>
-            this.uploadFile({ file, preset: this.presetID }).catch(() => null),
-          ),
-        ).then(fileUploads => {
-          // Filter out any null values here
-          return fileUploads.filter(Boolean);
-        });
       },
       resetFileInput() {
         this.$refs.fileUpload.value = '';
@@ -269,11 +359,13 @@
         '{count, plural,\n =1 {# file will not be uploaded.}\n other {# files will not be uploaded.}} \n {extensionCount, plural,\n =1 {Supported file type is}\n other {Supported file types are}} {extensions}',
       listDelimiter: ', ',
       noStorageHeader: 'Not enough space',
-      uploadSize: 'Upload is too large: {size}',
       remainingStorage: 'Remaining storage: {size}',
       tooLargeFilesHeader: 'Max file size exceeded',
       maxFileSizeText:
         '{count, plural,\n =1 {# file will not be uploaded.}\n other {# files will not be uploaded.}} File size must be under {size}',
+      uploadFailedHeader: 'Upload failed',
+      uploadFailedText:
+        '{count, plural,\n =1 {# file could not be uploaded.}\n other {# files could not be uploaded.}} Please try again.',
       closeButtonLabel: 'OK',
     },
   };

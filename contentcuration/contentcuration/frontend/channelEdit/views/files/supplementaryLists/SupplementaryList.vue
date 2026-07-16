@@ -14,6 +14,7 @@
       v-if="!readonly"
       :readonly="!addingFile || !selectedLanguage"
       :presetID="presetID"
+      :pipelineContext="{ language: selectedLanguage }"
       :uploadingHandler="add"
       @upload="$emit('upload')"
     >
