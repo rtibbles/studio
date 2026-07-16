@@ -4,7 +4,7 @@ const frontendDir = '<rootDir>/contentcuration/contentcuration/frontend';
 
 module.exports = {
   rootDir: path.resolve(__dirname, '../'),
-  moduleFileExtensions: ['js', 'json', 'vue'],
+  moduleFileExtensions: ['js', 'mjs', 'json', 'vue'],
   modulePaths: [frontendDir],
   moduleNameMapper: {
     '\\.(css|scss|less|styl)$': 'identity-obj-proxy',
@@ -27,11 +27,11 @@ module.exports = {
     url: 'http://studio.time',
   },
   transform: {
-    '^.+\\.js$': '<rootDir>/node_modules/babel-jest',
+    '^.+\\.m?js$': ['<rootDir>/node_modules/babel-jest', { configFile: path.resolve(__dirname, 'babel.jest.config.js') }],
     '.*\\.(vue)$': '<rootDir>/node_modules/@vue/vue2-jest',
   },
   transformIgnorePatterns: [
-    '/node_modules/.pnpm/(?!(vuetify|epubjs|kolibri-design-system|kolibri-constants|axios|lowlight|@tiptap|tiptap|prosemirror-.*|unified|unist-.*|hast-.*|bail|trough|vfile.*|remark-.*|rehype-.*|mdast-.*|devlop|marked))',
+    '/node_modules/.pnpm/(?!(vuetify|epubjs|kolibri-design-system|kolibri-constants|axios|lowlight|@tiptap|tiptap|prosemirror-.*|unified|unist-.*|hast-.*|bail|trough|vfile.*|remark-.*|rehype-.*|mdast-.*|devlop|marked|mediabunny|@mediabunny))',
   ],
   snapshotSerializers: ['<rootDir>/node_modules/jest-serializer-vue'],
   setupFilesAfterEnv: ['<rootDir>/jest_config/setup.js'],

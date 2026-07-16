@@ -162,6 +162,14 @@ module.exports = (env = {}) => {
       extensions: ['.js', '.vue', '.css'],
       symlinks: true,
       modules: [rootNodeModules, pnpmNodeModules],
+      fallback: {
+        // @mediabunny/mp3-encoder tries to require('worker_threads') for Node.js detection
+        "worker_threads": false,
+        // mediabunny internal dependency
+        'node:fs/promises': false,
+        // subtitle package pulls in readable-stream which wants native stream
+        "stream": false,
+      },
     },
     resolveLoader: {
       modules: [rootNodeModules],

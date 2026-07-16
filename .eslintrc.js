@@ -1,5 +1,8 @@
 const esLintConfig = require('kolibri-format/.eslintrc');
 
+// Don't merge configs from ancestor directories
+esLintConfig.root = true;
+
 esLintConfig.globals = {
   $: false,
   _: false,
@@ -24,5 +27,7 @@ esLintConfig.rules['vue/no-v-text-v-html-on-component'] = 0;
 // Vuetify's helper attributes use hyphens and they would
 // not be recognized if auto-formatted to camel case
 esLintConfig.rules['vue/attribute-hyphenation'] = 0;
+
+esLintConfig.parserOptions.ecmaVersion = 2022;
 
 module.exports = esLintConfig;

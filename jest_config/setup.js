@@ -100,6 +100,33 @@ setupSchema();
 // in the browser, this seems specific to node.js and how fake-indexeddb works.
 global.setImmediate = global.setImmediate || ((fn, ...args) => global.setTimeout(fn, 0, ...args));
 
+// jsdom doesn't expose TextEncoder/TextDecoder — use Node's native implementations
+const util = require('util');
+global.TextDecoder = global.TextDecoder || util.TextDecoder;
+global.TextEncoder = global.TextEncoder || util.TextEncoder;
+
+// jsdom's Blob/File may lack arrayBuffer()/text() — polyfill from FileReader
+if (!Blob.prototype.arrayBuffer) {
+  Blob.prototype.arrayBuffer = function () {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsArrayBuffer(this);
+    });
+  };
+}
+if (!Blob.prototype.text) {
+  Blob.prototype.text = function () {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsText(this);
+    });
+  };
+}
+
 module.exports = async function () {
   await i18nSetup(true);
 };
