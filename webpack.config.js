@@ -9,6 +9,7 @@ const baseConfig = require('kolibri-build/src/webpack.config.base');
 const { merge } = require('webpack-merge');
 const MiniCssExtractPlugin = require('mini-css-extract-plugin');
 
+const { getCoreExternals } = require('kolibri-build/src/apiSpecExportTools');
 const BundleTracker = require('kolibri-build/src/webpackBundleTracker');
 const CircularDependencyPlugin = require('circular-dependency-plugin');
 
@@ -104,6 +105,13 @@ module.exports = (env = {}) => {
 
   const config = merge(base, {
     context: srcDir,
+    // Resolve the kolibri core API ('kolibri', 'kolibri/*') and the modules it
+    // exposes ('vue', 'vuex', 'kolibri-logging') to the Kolibri core frontend
+    // bundle's window global at runtime, the same way Kolibri plugin bundles
+    // are built. base.html loads kolibri.core.default_frontend before any
+    // Studio bundle, so Studio shares the core bundle's Vue instance and can
+    // use the content renderer plugins it loads.
+    externals: getCoreExternals(),
     entry: {
       // Use arrays for every entry to allow for hot reloading.
       // The rtlcss-stub must come first to set up the window global before any CSS chunk loading.

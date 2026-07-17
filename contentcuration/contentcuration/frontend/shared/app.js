@@ -103,7 +103,6 @@ import {
   Resize,
   Scroll,
 } from 'vuetify/lib/directives';
-import VueIntl from 'vue-intl';
 import Croppa from 'vue-croppa';
 import { Workbox, messageSW } from 'workbox-window';
 import KThemePlugin from 'kolibri-design-system/lib/KThemePlugin';
@@ -157,8 +156,19 @@ if (process.env.NODE_ENV !== 'production') {
 }
 
 Vue.use(Croppa);
-Vue.use(VueIntl);
-Vue.use(VueRouter);
+// Vue is shared with the Kolibri core frontend bundle (via webpack externals),
+// which has already installed its own copy of VueRouter on it. Studio's copy
+// must still run its install so that its module-internal Vue reference and
+// router mixin are set up - router internals call Vue.extend through that
+// reference. The install throws part way through, when it redefines the
+// $router/$route prototype properties the core copy already defined; by that
+// point everything Studio's copy needs has run, and the RouterView/RouterLink
+// registrations it skips are provided by the core copy.
+try {
+  Vue.use(VueRouter);
+} catch (e) {
+  // Expected: TypeError redefining $router/$route.
+}
 Vue.use(Vuetify, {
   components: {
     // Explicitly register used Vuetify components globally
