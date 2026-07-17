@@ -10,6 +10,15 @@ from contentcuration.utils.i18n import language_globals
 from contentcuration.views.json_dump import json_for_parse_from_data
 
 
+def _logged_in(request):
+    # Kolibri's cache_no_user_data decorator deletes the session from the
+    # request on its cached SPA views, so request.user cannot be resolved
+    # there - treat those requests as anonymous.
+    if not hasattr(request, "session"):
+        return False
+    return not request.user.is_anonymous
+
+
 def site_variables(request):
     return {
         "INCIDENT": settings.INCIDENT,
@@ -21,7 +30,7 @@ def site_variables(request):
         "STORAGE_HOST": settings.AWS_S3_ENDPOINT_URL,
         "DEBUG": settings.DEBUG,
         "LANG_INFO": json_for_parse_from_data(language_globals()),
-        "LOGGED_IN": not request.user.is_anonymous,
+        "LOGGED_IN": _logged_in(request),
         "SENTRY_DSN": settings.SENTRY_DSN,
         "SENTRY_ENVIRONMENT": settings.SENTRY_ENVIRONMENT,
         "SENTRY_RELEASE": settings.SENTRY_RELEASE,

@@ -53,6 +53,7 @@ from django.utils.translation import gettext as _
 from django_cte import CTEManager
 from django_cte import CTEQuerySet
 from django_cte import With
+from kolibri.core.auth.constants import user_kinds
 from le_utils import proquint
 from le_utils.constants import content_kinds
 from le_utils.constants import exercises
@@ -592,6 +593,20 @@ class User(AbstractBaseUser, PermissionsMixin):
         Returns the short name for the user.
         """
         return self.first_name
+
+    @property
+    def session_data(self):
+        """
+        Session data in the shape the embedded Kolibri session API expects
+        (see kolibri.core.auth.models.KolibriBaseUserMixin.session_data).
+        """
+        return {
+            "username": self.email,
+            "full_name": self.get_full_name(),
+            "user_id": self.id,
+            "facility_id": None,
+            "kind": [user_kinds.SUPERUSER if self.is_admin else user_kinds.LEARNER],
+        }
 
     def get_token(self):
         token, _ = Token.objects.get_or_create(user=self)

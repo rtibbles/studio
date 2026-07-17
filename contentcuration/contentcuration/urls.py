@@ -407,3 +407,8 @@ urlpatterns += i18n_patterns(
     re_path(r"^administration/", admin_views.administration, name="administration"),
     re_path(r"^manifest.webmanifest$", pwa.ManifestView.as_view(), name="manifest"),
 )
+
+urlpatterns += [
+    # Mount all Kolibri core and plugin URLs under a single prefix.
+    path("kolibri/", include("kolibri.core.urls")),
+]

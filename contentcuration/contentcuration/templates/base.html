@@ -1,7 +1,7 @@
 <!DOCTYPE HTML>
 {% load cache %}
 {% load static %}
-{% load i18n %}
+{% load i18n core_tags webpack_tags content_tags %}
 {% load render_bundle from webpack_loader %}
 {% load render_bundle_css from translation_tags %}
 {% get_current_language as LANGUAGE_CODE %}
@@ -136,6 +136,10 @@
     {% block i18n %}
       {{ I18N_URLS }}
     {% endblock %}
+
+    {% content_renderer_assets %}
+    {% webpack_asset 'kolibri.core.default_frontend' %}
+    {% frontend_base_assets %}
 
     <!-- Site content gets injected here -->
     {% block content %}{% endblock content %}
