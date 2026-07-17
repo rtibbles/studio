@@ -25,7 +25,9 @@ export function paramsSerializer(params) {
 }
 
 const client = axios.create({
-  xsrfCookieName: 'csrftoken',
+  // Matches CSRF_COOKIE_NAME in settings.py, which in turn matches the cookie
+  // name the Kolibri frontend client expects.
+  xsrfCookieName: 'kolibri_csrftoken',
   xsrfHeaderName: 'X-CSRFToken',
   paramsSerializer: {
     serialize: paramsSerializer,

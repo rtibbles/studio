@@ -134,3 +134,6 @@ storybook-static/
 
 # i18n
 /contentcuration/locale/**/LC_MESSAGES/*.csv
+
+# Kolibri home directory (plugin config, options) for the embedded Kolibri apps
+/contentcuration/.kolibri/
