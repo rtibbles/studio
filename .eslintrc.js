@@ -1,5 +1,8 @@
 const esLintConfig = require('kolibri-format/.eslintrc');
 
+// Never resolve configuration from ancestor directories.
+esLintConfig.root = true;
+
 esLintConfig.globals = {
   $: false,
   _: false,
