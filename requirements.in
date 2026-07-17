@@ -39,3 +39,22 @@ pydantic==2.13.4
 latex2mathml==3.78.1
 markdown-it-py==4.0.0
 stripe>=5.0.0,<6.0.0
+
+# Runtime dependencies for the embedded Kolibri apps. Kolibri itself is not
+# installable from PyPI here: the published wheel vendors its dependencies in
+# kolibri/dist, which would shadow Studio's own pins. Install the dynamic
+# ("slim") wheel built from the kolibri repo instead:
+#   make dist-dynamic && uv pip install --no-deps dist/dynamic/kolibri-*.whl
+morango==0.8.12
+configobj
+diskcache==5.6.3
+django-sortedm2m==3.1.1
+sqlalchemy<2
+whitenoise<6
+semver==2.13.0
+json-schema-validator==2.4.1
+ifaddr
+zeroconf-py2compat==0.19.17
+magicbus==4.1.2
+cheroot
+importlib_resources
