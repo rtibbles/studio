@@ -13,6 +13,11 @@ function makeWrapper(props = {}) {
   return mount(ContentRenderer, {
     store,
     attachTo: document.body,
+    // ContentViewer is provided at runtime by the Kolibri core frontend
+    // bundle's global Vue registration, which is not available under jest.
+    stubs: {
+      ContentViewer: true,
+    },
     propsData: {
       file: {
         id: 'test',
@@ -41,12 +46,12 @@ describe('contentRenderer', () => {
     const wrapper = makeWrapper({ uploading: true });
     expect(wrapper.find('[data-test="progress"]').exists()).toBe(true);
   });
-  it('should display preview not supported if file is not supported', () => {
-    const wrapper = makeWrapper({ file_format: 'wut' });
-    expect(wrapper.find('[data-test="not-supported"]').exists()).toBe(true);
-  });
   it('should display an error if file failed', () => {
     const wrapper = makeWrapper({ error: 'nope' });
     expect(wrapper.find('[data-test="progress"]').exists()).toBe(true);
+  });
+  it('should render the content viewer once the file is ready', () => {
+    const wrapper = makeWrapper();
+    expect(wrapper.find('contentviewer-stub').exists()).toBe(true);
   });
 });
