@@ -759,6 +759,7 @@ class ContentNodePagination(ValuesViewsetCursorPagination):
         Given a request with a cursor parameter, return a `Cursor` instance.
         The cursor parameter name is dynamically built from the pagination field and operator.
         """
+        self.request = request
         pagination_field, operator = self.get_pagination_params()
         cursor_param = f"{pagination_field}{operator}"
         value = request.query_params.get(cursor_param)
