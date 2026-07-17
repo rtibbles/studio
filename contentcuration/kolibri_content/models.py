@@ -2,6 +2,11 @@
 These models are defined by combining the base_models from Kolibri
 and then manually adding the fields and models from legacy_models
 in order to create a completely backwards compatible export database.
+
+The app is registered under the "kolibri_content" label so that it can be
+installed alongside Kolibri's own content app (which owns the "content"
+label), but every model pins its db_table to the canonical "content_*" name
+so that exported channel databases are identical to those Kolibri expects.
 """
 from django.db import models
 from kolibri_content import base_models
@@ -13,9 +18,13 @@ class License(models.Model):
     license_name = models.CharField(max_length=50)
     license_description = models.CharField(max_length=400, null=True, blank=True)
 
+    class Meta:
+        db_table = "content_license"
+
 
 class ContentTag(base_models.ContentTag):
-    pass
+    class Meta:
+        db_table = "content_contenttag"
 
 
 class ContentNode(base_models.ContentNode):
@@ -33,9 +42,13 @@ class ContentNode(base_models.ContentNode):
     # the distinction here is unnecessary, and exports of a TextField type will
     # function just as well.
 
+    class Meta:
+        db_table = "content_contentnode"
+
 
 class Language(base_models.Language):
-    pass
+    class Meta:
+        db_table = "content_language"
 
 
 class File(base_models.File):
@@ -47,13 +60,18 @@ class File(base_models.File):
     checksum = models.CharField(max_length=400, blank=True)
     available = models.BooleanField(default=False)
 
+    class Meta:
+        db_table = "content_file"
+
 
 class LocalFile(base_models.LocalFile):
-    pass
+    class Meta:
+        db_table = "content_localfile"
 
 
 class AssessmentMetaData(base_models.AssessmentMetaData):
-    pass
+    class Meta:
+        db_table = "content_assessmentmetadata"
 
 
 class ChannelMetadata(base_models.ChannelMetadata):
@@ -63,3 +81,6 @@ class ChannelMetadata(base_models.ChannelMetadata):
     last_updated = models.CharField(null=True, max_length=200)
     # Added legacy fields
     root_pk = UUIDField()
+
+    class Meta:
+        db_table = "content_channelmetadata"

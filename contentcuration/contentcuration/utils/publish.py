@@ -26,6 +26,7 @@ from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import override
 from kolibri_content import models as kolibrimodels
+from kolibri_content.apps import KolibriContentConfig
 from kolibri_content.base_models import MAX_TAG_LENGTH
 from kolibri_content.router import get_active_content_database
 from kolibri_content.router import using_content_database
@@ -167,7 +168,10 @@ def create_content_database(
             channel.mark_publishing(user_id)
 
         call_command(
-            "migrate", "content", database=get_active_content_database(), no_input=True
+            "migrate",
+            KolibriContentConfig.label,
+            database=get_active_content_database(),
+            no_input=True,
         )
         if progress_tracker:
             progress_tracker.track(10)

@@ -13,6 +13,7 @@ from django.core.management import call_command
 from django.db import connections
 from django_celery_results.models import TaskResult
 from kolibri_content import models as kolibri_models
+from kolibri_content.apps import KolibriContentConfig
 from kolibri_content.router import cleanup_content_database_connection
 from kolibri_content.router import get_active_content_database
 from kolibri_content.router import set_active_content_database
@@ -793,7 +794,10 @@ class ChannelExportUtilityFunctionTestCase(StudioTestCase):
         self.output_db = output_db
         set_active_content_database(self.output_db)
         call_command(
-            "migrate", "content", database=get_active_content_database(), no_input=True
+            "migrate",
+            KolibriContentConfig.label,
+            database=get_active_content_database(),
+            no_input=True,
         )
 
     def tearDown(self):
@@ -860,7 +864,10 @@ class ChannelExportPrerequisiteTestCase(StudioTestCase):
         self.output_db = output_db
         set_active_content_database(self.output_db)
         call_command(
-            "migrate", "content", database=get_active_content_database(), no_input=True
+            "migrate",
+            KolibriContentConfig.label,
+            database=get_active_content_database(),
+            no_input=True,
         )
 
     def tearDown(self):

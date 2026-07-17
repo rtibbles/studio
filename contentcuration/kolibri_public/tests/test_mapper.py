@@ -7,6 +7,7 @@ import pytz
 from django.core.management import call_command
 from django.test import TestCase
 from kolibri_content import models as kolibri_content_models
+from kolibri_content.apps import KolibriContentConfig
 from kolibri_content.router import cleanup_content_database_connection
 from kolibri_content.router import get_active_content_database
 from kolibri_content.router import using_content_database
@@ -53,7 +54,7 @@ class ChannelMapperTest(TestCase):
         with using_content_database(self.tempdb):
             call_command(
                 "migrate",
-                "content",
+                KolibriContentConfig.label,
                 database=get_active_content_database(),
                 no_input=True,
             )
